@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Simulador de oscilaciones</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#0b1028;color:#eef1ff;font:15px/1.5 system-ui,sans-serif;display:flex;flex-wrap:wrap}
+aside{width:300px;padding:24px;background:#141d42;min-height:100vh}
+h1{font-size:1.4rem}
+label{display:block;margin:14px 0 4px}
+output{float:right;color:#8fe3ff}
+input{width:100%;accent-color:#8fe3ff}
+button{margin:18px 8px 0 0;padding:10px 18px;border:0;border-radius:8px;background:#8fe3ff;color:#0b1028;font-weight:600;cursor:pointer}
+dl{display:grid;grid-template-columns:auto auto;gap:4px;margin-top:20px}
+dd{text-align:right;font-variant-numeric:tabular-nums}
+main{flex:1;min-width:300px;padding:16px;align-self:center}
+canvas{width:100%;display:block;border-radius:10px;margin-bottom:16px}
+#escena{aspect-ratio:500/280;touch-action:none;cursor:grab}
+#grafica{aspect-ratio:500/130;background:#141d42}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Masa y resorte</h1>
+  <label>Amplitud (m) <output></output></label><input id="A" type="range" min="10" max="100" value="40">
+  <label>Frecuencia angular (rad/s) <output></output></label><input id="w" type="range" min="0.1" max="10" step="0.1" value="2">
+  <label>Desfase (rad) <output></output></label><input id="phi" type="range" min="-3.14" max="3.14" step="0.01" value="0">
+  <button id="play">Play</button><button id="reset">Reiniciar</button>
+  <dl>
+    <dt>Periodo</dt><dd id="T"></dd>
+    <dt>Posición</dt><dd id="x"></dd>
+    <dt>Velocidad</dt><dd id="v"></dd>
+    <dt>Aceleración</dt><dd id="a"></dd>
+  </dl>
+  <p>Arrastra el bloque y suéltalo.</p>
+</aside>
+<main><canvas id="escena"></canvas><canvas id="grafica"></canvas></main>
+<script>
+const $ = id => document.getElementById(id);
+const img = src => Object.assign(new Image(), {src});
+const fondo = img('fondo.jpg'), bloque = img('bloque.png'), resorte = img('resorte.png');
+const lista = i => i.complete && i.naturalWidth;
+let A, w, phi, fase = 0, t = 0, corriendo = false, arrastre = false, datos = [], antes;
+
+function leer(){
+  for(const i of document.querySelectorAll('input')) i.previousElementSibling.firstElementChild.value = i.value;
+  A = +$('A').value; w = +$('w').value; phi = +$('phi').value;
+  $('T').textContent = (2*Math.PI/w).toFixed(2) + ' s';
+}
+function preparar(c, ancho, alto){
+  const W = Math.round(c.clientWidth*devicePixelRatio), H = Math.round(W*alto/ancho);
+  if(c.width !== W || c.height !== H){ c.width = W; c.height = H; }
+  const g = c.getContext('2d'); g.setTransform(W/ancho,0,0,W/ancho,0,0); g.clearRect(0,0,ancho,alto);
+  return g;
+}
+function cuadro(ahora){
+  const dt = Math.min((ahora - (antes ?? ahora))/1000, .05); antes = ahora;
+  if(corriendo && !arrastre){ t += dt; fase += w*dt; }
+  const x = A*Math.cos(fase+phi), v = -A*w*Math.sin(fase+phi), a = -w*w*x;
+  if(corriendo && !arrastre) datos.push([t,x]);
+  while(datos.length && t - datos[0][0] > 8) datos.shift();
+  $('x').textContent = x.toFixed(1)+' m';
+  $('v').textContent = v.toFixed(1)+' m/s';
+  $('a').textContent = a.toFixed(1)+' m/s²';
+
+  let g = preparar($('escena'),500,280);
+  if(lista(fondo)) g.drawImage(fondo,0,0,500,280);
+  else { g.fillStyle = '#9fd3ff'; g.fillRect(0,0,500,280); }
+  g.fillStyle = 'olivedrab'; g.fillRect(0,170,500,110);
+  g.fillStyle = '#696969'; g.fillRect(0,169,500,2);
+  g.setLineDash([4,4]); g.strokeStyle = '#333'; g.beginPath(); g.moveTo(250,80); g.lineTo(250,200); g.stroke(); g.setLineDash([]);
+  const xb = 250 + x, fin = xb - 25;
+  if(lista(resorte)) g.drawImage(resorte,0,131,fin,24);
+  else {
+    g.lineWidth = 3; g.beginPath(); g.moveTo(0,143);
+    for(let i=1;i<24;i++) g.lineTo(fin*i/24, 143 + (i%2 ? -11 : 11));
+    g.lineTo(fin,143); g.stroke();
+  }
+  if(lista(bloque)) g.drawImage(bloque,xb-30,115,60,55);
+  else { g.fillStyle = '#2f4bea'; g.fillRect(xb-28,115,56,55); }
+
+  g = preparar($('grafica'),500,130);
+  g.strokeStyle = '#ffffff40'; g.beginPath(); g.moveTo(0,65); g.lineTo(500,65); g.stroke();
+  g.strokeStyle = '#8fe3ff'; g.lineWidth = 2; g.beginPath();
+  for(const [ti,xi] of datos) g.lineTo(500 - (t-ti)*62.5, 65 - xi*.58);
+  g.stroke();
+  g.fillStyle = '#eef1ff'; g.font = '12px system-ui'; g.fillText('x(t), últimos 8 s', 8, 14);
+  requestAnimationFrame(cuadro);
+}
+function poner(corre){ corriendo = corre; $('play').textContent = corre ? 'Pausa' : 'Play'; }
+function reiniciar(){ t = fase = 0; datos = []; poner(false); }
+document.querySelectorAll('input').forEach(i => i.oninput = leer);
+$('play').onclick = () => poner(!corriendo);
+$('reset').onclick = reiniciar;
+
+const c = $('escena');
+function mover(e){
+  if(!arrastre) return;
+  const r = c.getBoundingClientRect();
+  const x = (e.clientX - r.left)*500/r.width - 250;
+  $('A').value = Math.round(Math.min(100, Math.max(10, Math.abs(x))));
+  $('phi').value = x < 0 ? 3.14 : 0;
+  fase = 0; leer();
+}
+c.onpointerdown = e => { arrastre = true; datos = []; t = 0; c.setPointerCapture(e.pointerId); mover(e); };
+c.onpointermove = mover;
+c.onpointerup = () => { if(arrastre){ arrastre = false; poner(true); } };
+c.onpointercancel = () => arrastre = false;
+leer();
+requestAnimationFrame(cuadro);
+</script>
+</body>
+</html>
